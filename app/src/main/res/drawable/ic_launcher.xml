@@ -5,19 +5,16 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- خلفية الأيقونة -->
     <path
         android:fillColor="#080D18"
-        android:pathData="M18,4 L90,4 Q104,4 104,18 L104,90 Q104,104 90,104 L18,104 Q4,104 4,90 L4,18 Q4,4 18,4 Z"/>
+        android:pathData="M0,0h108v108h-108z" />
 
-    <!-- سهم التنزيل -->
     <path
         android:fillColor="#38BDF8"
-        android:pathData="M48,22 L60,22 L60,55 L73,55 L54,75 L35,55 L48,55 Z"/>
+        android:pathData="M27,25h12v43h-12z M27,25h43v12h-43z M58,25h12v43h-12z" />
 
-    <!-- قاعدة التنزيل -->
     <path
         android:fillColor="#22C55E"
-        android:pathData="M25,78 L37,78 L37,85 L71,85 L71,78 L83,78 L83,91 L25,91 Z"/>
+        android:pathData="M75,48l12,12 -12,12 -5,-5 4,-4h-17v-7h17l-4,-4z" />
 
 </vector>
