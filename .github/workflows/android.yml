@@ -27,9 +27,14 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Check Android Manifest XML
+        working-directory: NEXUS-DOWNLOADER
+        run: |
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('../app/src/main/AndroidManifest.xml'); print('Manifest XML is valid')"
+
       - name: Build APK
         working-directory: NEXUS-DOWNLOADER
-        run: gradle assembleDebug
+        run: gradle assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
