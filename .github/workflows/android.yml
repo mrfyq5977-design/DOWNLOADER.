@@ -1,5 +1,5 @@
 
-name: Build NEXUS DOWNLOADER
+name: Build NEXUS Downloader
 
 on:
   workflow_dispatch:
@@ -16,7 +16,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup JDK 17
+      - name: Find Gradle project
+        id: project
+        run: |
+          PROJECT_DIR=$(find . -name settings.gradle -type f \
+            -not -path '*/.gradle/*' \
+            -printf '%h\n' | head -n 1)
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "settings.gradle not found"
+            exit 1
+          fi
+
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -26,19 +40,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build APK
+        working-directory: ${{ steps.project.outputs.dir }}
         run: gradle assembleDebug
-
-      - name: Build AAB
-        run: gradle bundleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: NEXUS-DOWNLOADER-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Upload AAB
-        uses: actions/upload-artifact@v4
-        with:
-          name: NEXUS-DOWNLOADER-AAB
-          path: app/build/outputs/bundle/release/app-release.aab
+          path: ${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
