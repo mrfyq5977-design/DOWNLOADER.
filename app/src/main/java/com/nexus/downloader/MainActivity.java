@@ -4,7 +4,6 @@ package com.nexus.downloader;
 import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.Context;
-import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -13,10 +12,11 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.view.Gravity;
 import android.view.inputmethod.InputMethodManager;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -35,9 +35,10 @@ public class MainActivity extends Activity {
 
     private EditText urlInput;
     private TextView status;
+    private WebView videoView;
+
     private Uri currentUri;
-    private boolean directVideo = false;
-    private boolean directAudio = false;
+    private String mediaType = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -51,132 +52,71 @@ public class MainActivity extends Activity {
 
     private void buildScreen() {
 
-        ScrollView scroll = new ScrollView(this);
-
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(22), dp(28), dp(22), dp(25));
+        page.setPadding(dp(20), dp(25), dp(20), dp(20));
         page.setBackgroundColor(BG);
 
-        scroll.addView(page);
-
-        TextView logo = makeText("NEXUS", 22, BLUE, true);
+        TextView logo = makeText("NEXUS", 25, BLUE, true);
         page.addView(logo);
 
-        TextView title = makeText("DOWNLOADER", 28, WHITE, true);
+        TextView title = makeText("DOWNLOADER", 27, WHITE, true);
         page.addView(title);
 
         TextView subtitle = makeText(
-                "مشاهدة وتنزيل واستماع",
+                "تنزيل ومشاهدة واستماع",
                 14, MUTED, false
         );
         page.addView(subtitle);
 
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(17), dp(18), dp(17), dp(18));
-        card.setBackground(round(PANEL, 20));
-
-        LinearLayout.LayoutParams cp =
-                new LinearLayout.LayoutParams(-1, -2);
-        cp.topMargin = dp(25);
-        page.addView(card, cp);
-
-        TextView label = makeText(
-                "ألصق رابط الفيديو أو الصوت",
-                15, WHITE, true
-        );
-        label.setGravity(Gravity.RIGHT);
-        card.addView(label);
-
         urlInput = new EditText(this);
         urlInput.setSingleLine(true);
-        urlInput.setTextSize(14);
         urlInput.setTextColor(WHITE);
         urlInput.setHintTextColor(MUTED);
-        urlInput.setHint("https://example.com/video.mp4");
-        urlInput.setPadding(dp(12), dp(12), dp(12), dp(12));
-        urlInput.setBackground(round(Color.rgb(29, 41, 61), 12));
+        urlInput.setTextSize(14);
+        urlInput.setHint("ألصق رابط الفيديو أو الصوت هنا");
+        urlInput.setPadding(dp(13), dp(12), dp(13), dp(12));
+        urlInput.setBackground(round(PANEL, 13));
 
-        LinearLayout.LayoutParams ip =
+        LinearLayout.LayoutParams inputParams =
                 new LinearLayout.LayoutParams(-1, dp(55));
-        ip.topMargin = dp(13);
-        card.addView(urlInput, ip);
+        inputParams.topMargin = dp(25);
+        page.addView(urlInput, inputParams);
 
-        Button analyze = makeButton("تحليل الرابط", BLUE);
-        addButton(card, analyze);
-        analyze.setOnClickListener(v -> analyzeLink());
+        Button download = makeButton("⬇ تنزيل الفيديو مباشرة", GREEN);
+        addButton(page, download);
+        download.setOnClickListener(v -> checkAndDownload());
 
-        status = makeText(
-                "بانتظار رابط جديد",
-                13, MUTED, false
-        );
-        status.setGravity(Gravity.RIGHT);
-        status.setPadding(0, dp(14), 0, dp(8));
-        card.addView(status);
-
-        TextView previewTitle = makeText(
-                "خيارات الفيديو",
-                18, WHITE, true
-        );
-        previewTitle.setPadding(0, dp(25), 0, dp(12));
-        page.addView(previewTitle);
-
-        Button watch = makeButton("▶ مشاهدة الفيديو", BLUE);
+        Button watch = makeButton("▶ مشاهدة داخل التطبيق", BLUE);
         addButton(page, watch);
         watch.setOnClickListener(v -> watchVideo());
 
-        Button download = makeButton("⬇ تنزيل الملف", GREEN);
-        addButton(page, download);
-        download.setOnClickListener(v -> downloadFile());
+        Button audio = makeButton("♫ تحويل إلى صوت والاستماع", BLUE);
+        addButton(page, audio);
+        audio.setOnClickListener(v -> showAudioMessage());
 
-        Button listen = makeButton("♫ الاستماع للصوت", BLUE);
-        addButton(page, listen);
-        listen.setOnClickListener(v -> listenAudio());
-
-        TextView platforms = makeText(
-                "المنصات",
-                18, WHITE, true
+        status = makeText(
+                "ألصق رابط ملف مباشر للبدء",
+                13, MUTED, false
         );
-        platforms.setPadding(0, dp(28), 0, dp(12));
-        page.addView(platforms);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(0, dp(18), 0, dp(12));
+        page.addView(status);
 
-        addPlatform(page, "TikTok");
-        addPlatform(page, "Instagram");
-        addPlatform(page, "YouTube");
-        addPlatform(page, "Facebook");
+        videoView = new WebView(this);
+        videoView.setBackgroundColor(BG);
+        videoView.getSettings().setJavaScriptEnabled(false);
+        videoView.setWebViewClient(new WebViewClient());
 
-        TextView note = makeText(
-                "يدعم التطبيق تنزيل ملفات الفيديو والصوت المباشرة المصرح بها. روابط صفحات المنصات تفتح للمشاهدة عبر خدماتها الرسمية، ولا يتم تجاوز قيود التنزيل.",
-                12, MUTED, false
-        );
-        note.setGravity(Gravity.RIGHT);
-        note.setPadding(0, dp(20), 0, dp(10));
-        page.addView(note);
+        LinearLayout.LayoutParams videoParams =
+                new LinearLayout.LayoutParams(-1, dp(220));
+        videoParams.topMargin = dp(12);
+        page.addView(videoView, videoParams);
 
-        setContentView(scroll);
+        setContentView(page);
     }
 
-    private void addButton(LinearLayout parent, Button button) {
-        LinearLayout.LayoutParams p =
-                new LinearLayout.LayoutParams(-1, dp(52));
-        p.topMargin = dp(11);
-        parent.addView(button, p);
-    }
-
-    private void addPlatform(LinearLayout parent, String name) {
-        TextView item = makeText(name, 15, BLUE, true);
-        item.setGravity(Gravity.CENTER);
-        item.setPadding(0, dp(14), 0, dp(14));
-        item.setBackground(round(PANEL, 13));
-
-        LinearLayout.LayoutParams p =
-                new LinearLayout.LayoutParams(-1, -2);
-        p.bottomMargin = dp(8);
-        parent.addView(item, p);
-    }
-
-    private void analyzeLink() {
+    private void checkAndDownload() {
 
         String link = urlInput.getText().toString().trim();
 
@@ -193,13 +133,8 @@ public class MainActivity extends Activity {
             return;
         }
 
-        currentUri = uri;
-        directVideo = false;
-        directAudio = false;
-
         hideKeyboard();
-
-        status.setText("جارٍ فحص الرابط...");
+        status.setText("جارٍ التحقق من نوع الملف...");
 
         new Thread(() -> {
 
@@ -208,10 +143,12 @@ public class MainActivity extends Activity {
             try {
                 URL url = new URL(link);
 
-                connection = (HttpURLConnection) url.openConnection();
+                connection = (HttpURLConnection)
+                        url.openConnection();
+
                 connection.setRequestMethod("HEAD");
-                connection.setConnectTimeout(12000);
-                connection.setReadTimeout(12000);
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(10000);
                 connection.setInstanceFollowRedirects(true);
 
                 connection.setRequestProperty(
@@ -222,8 +159,10 @@ public class MainActivity extends Activity {
                 connection.connect();
 
                 int response = connection.getResponseCode();
-
                 String type = connection.getContentType();
+
+                boolean success = response >= 200
+                        && response < 300;
 
                 boolean video = type != null &&
                         type.toLowerCase(Locale.ROOT)
@@ -233,33 +172,27 @@ public class MainActivity extends Activity {
                         type.toLowerCase(Locale.ROOT)
                                 .startsWith("audio/");
 
-                boolean success = response >= 200 && response < 400;
-
                 runOnUiThread(() -> {
 
-                    if (success && video) {
-                        directVideo = true;
-                        directAudio = false;
+                    if (!success || (!video && !audio)) {
+                        currentUri = null;
+                        mediaType = "";
                         status.setText(
-                                "تم العثور على ملف فيديو مباشر. يمكنك مشاهدته أو تنزيله."
+                                "الرابط غير مدعوم أو ليس ملف فيديو أو صوت مباشر. لم يبدأ التنزيل."
                         );
-                    } else if (success && audio) {
-                        directAudio = true;
-                        directVideo = false;
-                        status.setText(
-                                "تم العثور على ملف صوتي مباشر. يمكنك الاستماع إليه أو تنزيله."
-                        );
-                    } else {
-                        status.setText(
-                                "هذا رابط صفحة وليس ملفاً مباشراً. يمكنك فتحه للمشاهدة عبر المنصة الرسمية."
-                        );
+                        return;
                     }
+
+                    currentUri = uri;
+                    mediaType = video ? "video" : "audio";
+
+                    startDownload(uri, video);
                 });
 
             } catch (Exception e) {
                 runOnUiThread(() ->
                         status.setText(
-                                "تعذر تحليل الرابط. تحقق من الاتصال."
+                                "تعذر التحقق من الرابط. جرّب رابطاً مباشراً آخر."
                         )
                 );
             } finally {
@@ -271,59 +204,15 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void watchVideo() {
-
-        if (currentUri == null) {
-            status.setText("حلل الرابط أولاً.");
-            return;
-        }
-
-        if (!directVideo) {
-            openExternal(currentUri);
-            return;
-        }
-
-        openExternal(currentUri);
-    }
-
-    private void listenAudio() {
-
-        if (currentUri == null) {
-            status.setText("حلل الرابط أولاً.");
-            return;
-        }
-
-        if (!directAudio) {
-            status.setText(
-                    "الاستماع المباشر يحتاج إلى رابط ملف صوتي."
-            );
-            return;
-        }
-
-        openExternal(currentUri);
-    }
-
-    private void downloadFile() {
-
-        if (currentUri == null) {
-            status.setText("حلل الرابط أولاً.");
-            return;
-        }
-
-        if (!directVideo && !directAudio) {
-            status.setText(
-                    "لا يمكن تنزيل رابط الصفحة. استخدم خيار التنزيل الرسمي للمنصة."
-            );
-            return;
-        }
+    private void startDownload(Uri uri, boolean video) {
 
         try {
-            String filename = currentUri.getLastPathSegment();
+            String filename = uri.getLastPathSegment();
 
-            if (filename == null || filename.trim().isEmpty()) {
-                filename = directVideo
-                        ? "nexus_video.mp4"
-                        : "nexus_audio.mp3";
+            if (filename == null || filename.isEmpty()) {
+                filename = video
+                        ? "NEXUS_VIDEO.mp4"
+                        : "NEXUS_AUDIO.mp3";
             }
 
             filename = filename.replaceAll(
@@ -331,7 +220,7 @@ public class MainActivity extends Activity {
             );
 
             DownloadManager.Request request =
-                    new DownloadManager.Request(currentUri);
+                    new DownloadManager.Request(uri);
 
             request.setTitle(filename);
             request.setDescription("NEXUS DOWNLOADER");
@@ -362,7 +251,7 @@ public class MainActivity extends Activity {
             manager.enqueue(request);
 
             status.setText(
-                    "بدأ التنزيل. ستجد الملف في مجلد Download."
+                    "بدأ التنزيل. ستجد الملف في مجلد Downloads."
             );
 
             Toast.makeText(
@@ -376,30 +265,73 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void openExternal(Uri uri) {
-        try {
-            Intent intent = new Intent(Intent.ACTION_VIEW, uri);
-            startActivity(intent);
-        } catch (Exception e) {
-            status.setText("لا يوجد تطبيق لفتح هذا الرابط.");
+    private void watchVideo() {
+
+        if (currentUri == null || !"video".equals(mediaType)) {
+            status.setText(
+                    "تحقق أولاً من رابط فيديو مباشر مدعوم."
+            );
+            return;
         }
+
+        videoView.loadUrl(currentUri.toString());
+
+        status.setText("تم فتح رابط الفيديو داخل مساحة المشاهدة.");
+    }
+
+    private void showAudioMessage() {
+
+        if (currentUri == null || !"audio".equals(mediaType)) {
+            status.setText(
+                    "أدخل رابط ملف صوتي مباشر ومدعوم أولاً."
+            );
+            return;
+        }
+
+        status.setText(
+                "تم التعرف على ملف صوتي. أضفنا مكان الخيار، ويحتاج تشغيل الصوت إلى مشغل صوت مخصص."
+        );
     }
 
     private void hideKeyboard() {
+
         InputMethodManager imm =
                 (InputMethodManager)
                         getSystemService(INPUT_METHOD_SERVICE);
 
-        if (imm != null && urlInput != null) {
+        if (imm != null) {
             imm.hideSoftInputFromWindow(
                     urlInput.getWindowToken(), 0
             );
         }
     }
 
+    private void addButton(LinearLayout parent, Button button) {
+
+        LinearLayout.LayoutParams p =
+                new LinearLayout.LayoutParams(-1, dp(52));
+
+        p.topMargin = dp(12);
+        parent.addView(button, p);
+    }
+
+    private Button makeButton(String value, int color) {
+
+        Button button = new Button(this);
+        button.setText(value);
+        button.setTextColor(BG);
+        button.setTextSize(14);
+        button.setAllCaps(false);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setBackground(round(color, 14));
+
+        return button;
+    }
+
     private TextView makeText(
             String value, int size, int color, boolean bold
     ) {
+
         TextView text = new TextView(this);
         text.setText(value);
         text.setTextSize(size);
@@ -414,24 +346,14 @@ public class MainActivity extends Activity {
         return text;
     }
 
-    private Button makeButton(String value, int color) {
-        Button button = new Button(this);
-        button.setText(value);
-        button.setTextColor(BG);
-        button.setTextSize(14);
-        button.setAllCaps(false);
-        button.setTypeface(
-                Typeface.DEFAULT, Typeface.BOLD
-        );
-        button.setBackground(round(color, 14));
-        return button;
-    }
-
     private GradientDrawable round(int color, int radius) {
+
         GradientDrawable drawable =
                 new GradientDrawable();
+
         drawable.setColor(color);
         drawable.setCornerRadius(dp(radius));
+
         return drawable;
     }
 
