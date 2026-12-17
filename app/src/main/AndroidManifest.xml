@@ -15,7 +15,6 @@
 
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize"
             android:exported="true">
 
             <intent-filter>
@@ -26,5 +25,4 @@
         </activity>
 
     </application>
-
 </manifest>
