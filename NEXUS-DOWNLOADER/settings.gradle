@@ -16,4 +16,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "NEXUS-DOWNLOADER"
+
 include(":app")
+project(":app").projectDir = file("../app")
