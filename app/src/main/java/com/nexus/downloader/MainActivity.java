@@ -4,15 +4,13 @@ package com.nexus.downloader;
 import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.Context;
-import android.content.Intent;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
-import android.view.inputmethod.InputMethodManager;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -21,535 +19,467 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.media3.common.MediaItem;
-import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.ui.PlayerView;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.Locale;
+import java.net.URLEncoder;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
 
-    private final int BG = Color.rgb(8, 13, 24);
-    private final int PANEL = Color.rgb(17, 26, 43);
-    private final int BLUE = Color.rgb(56, 189, 248);
-    private final int GREEN = Color.rgb(34, 197, 94);
-    private final int WHITE = Color.WHITE;
-    private final int MUTED = Color.rgb(148, 163, 184);
+    private final int BG = 0xFF080D18;
+    private final int CARD = 0xFF142238;
+    private final int YELLOW = 0xFFFFD43B;
+    private final int WHITE = 0xFFFFFFFF;
 
-    private EditText urlInput;
-    private TextView status;
+    private LinearLayout resultsLayout;
+    private EditText searchInput;
     private PlayerView playerView;
     private ExoPlayer player;
 
-    private String currentType = "";
-    private boolean checking = false;
+    private final ExecutorService executor =
+            Executors.newSingleThreadExecutor();
+
+    private final Handler handler =
+            new Handler(Looper.getMainLooper());
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
+        player = new ExoPlayer.Builder(this).build();
 
-        buildScreen();
-    }
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+        root.setPadding(dp(14), dp(12), dp(14), dp(8));
 
-    private void buildScreen() {
+        TextView title = new TextView(this);
+        title.setText("NEXUS DOWNLOADER");
+        title.setTextColor(YELLOW);
+        title.setTextSize(23);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, dp(10), 0, dp(15));
+        title.setTypeface(null, 1);
+        root.addView(title);
+
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setGravity(Gravity.CENTER);
+        addTab(tabs, "Search");
+        addTab(tabs, "Videos");
+        addTab(tabs, "Music");
+        addTab(tabs, "Downloads");
+
+        root.addView(tabs);
+
+        searchInput = new EditText(this);
+        searchInput.setSingleLine(true);
+        searchInput.setHint("ابحث عن فيديو...");
+        searchInput.setHintTextColor(0xFFAAAAAA);
+        searchInput.setTextColor(WHITE);
+        searchInput.setTextSize(16);
+        searchInput.setPadding(dp(12), 0, dp(12), 0);
+        searchInput.setBackgroundColor(CARD);
+
+        LinearLayout.LayoutParams searchParams =
+                new LinearLayout.LayoutParams(
+                        -1, dp(52));
+
+        searchParams.setMargins(0, dp(16), 0, dp(8));
+        root.addView(searchInput, searchParams);
+
+        Button searchButton = makeButton("بحث");
+        root.addView(searchButton);
+
+        searchButton.setOnClickListener(v -> searchVideos());
+
+        playerView = new PlayerView(this);
+        playerView.setPlayer(player);
+        playerView.setBackgroundColor(0xFF000000);
+
+        LinearLayout.LayoutParams videoParams =
+                new LinearLayout.LayoutParams(
+                        -1, dp(210));
+
+        videoParams.setMargins(0, dp(12), 0, dp(10));
+        root.addView(playerView, videoParams);
+
+        TextView resultTitle = new TextView(this);
+        resultTitle.setText("الفيديوهات المتاحة");
+        resultTitle.setTextColor(YELLOW);
+        resultTitle.setTextSize(17);
+        resultTitle.setTypeface(null, 1);
+        resultTitle.setPadding(0, dp(8), 0, dp(8));
+        root.addView(resultTitle);
 
         ScrollView scroll = new ScrollView(this);
 
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(18), dp(25), dp(18), dp(22));
-        page.setBackgroundColor(BG);
+        resultsLayout = new LinearLayout(this);
+        resultsLayout.setOrientation(LinearLayout.VERTICAL);
 
-        scroll.addView(page);
+        scroll.addView(resultsLayout);
 
-        TextView logo = makeText(
-                "NEXUS", 25, BLUE, true
-        );
-        page.addView(logo);
+        root.addView(scroll,
+                new LinearLayout.LayoutParams(
+                        -1, 0, 1));
 
-        TextView title = makeText(
-                "DOWNLOADER", 27, WHITE, true
-        );
-        page.addView(title);
+        TextView footer = new TextView(this);
+        footer.setText("NEXUS  •  Search & Download");
+        footer.setTextColor(0xFF9CA3AF);
+        footer.setGravity(Gravity.CENTER);
+        footer.setPadding(0, dp(8), 0, dp(5));
+        root.addView(footer);
 
-        TextView subtitle = makeText(
-                "تنزيل ومشاهدة واستماع",
-                14, MUTED, false
-        );
-        page.addView(subtitle);
+        setContentView(root);
 
-        urlInput = new EditText(this);
-        urlInput.setSingleLine(true);
-        urlInput.setTextColor(WHITE);
-        urlInput.setHintTextColor(MUTED);
-        urlInput.setTextSize(14);
-        urlInput.setHint("ألصق رابط الفيديو أو الصوت");
-        urlInput.setPadding(
-                dp(12), dp(12), dp(12), dp(12)
-        );
-        urlInput.setBackground(round(PANEL, 13));
+        showMessage("اكتب اسم الفيديو واضغط بحث.");
+    }
 
-        LinearLayout.LayoutParams inputParams =
-                new LinearLayout.LayoutParams(-1, dp(55));
+    private void addTab(LinearLayout parent, String name) {
+        TextView tab = new TextView(this);
+        tab.setText(name);
+        tab.setTextColor(YELLOW);
+        tab.setTextSize(12);
+        tab.setGravity(Gravity.CENTER);
+        tab.setPadding(dp(8), dp(10), dp(8), dp(10));
 
-        inputParams.topMargin = dp(24);
-        page.addView(urlInput, inputParams);
+        parent.addView(tab,
+                new LinearLayout.LayoutParams(0, -2, 1));
+    }
 
-        // الأزرار الثلاثة بجانب بعضها
+    private Button makeButton(String text) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setTextColor(0xFF111111);
+        button.setTextSize(15);
+        button.setAllCaps(false);
+        button.setBackgroundTintList(
+                android.content.res.ColorStateList.valueOf(YELLOW));
+        return button;
+    }
+
+    private void searchVideos() {
+        String query = searchInput.getText().toString().trim();
+
+        if (query.isEmpty()) {
+            Toast.makeText(this,
+                    "اكتب اسم الفيديو أولاً",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        resultsLayout.removeAllViews();
+        showMessage("جاري البحث عن الفيديوهات...");
+
+        executor.execute(() -> {
+            try {
+                String search =
+                        "filemime:video/mp4 " + query;
+
+                String encoded =
+                        URLEncoder.encode(search, "UTF-8");
+
+                String api =
+                        "https://commons.wikimedia.org/w/api.php"
+                        + "?action=query"
+                        + "&generator=search"
+                        + "&gsrsearch=" + encoded
+                        + "&gsrnamespace=6"
+                        + "&gsrlimit=20"
+                        + "&prop=imageinfo"
+                        + "&iiprop=url%7Cmime%7Cextmetadata"
+                        + "&format=json";
+
+                HttpURLConnection connection =
+                        (HttpURLConnection)
+                                new URL(api).openConnection();
+
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(20000);
+                connection.setRequestProperty(
+                        "User-Agent",
+                        "NEXUSDownloader/1.0 Android");
+
+                int response = connection.getResponseCode();
+
+                if (response != 200) {
+                    throw new Exception(
+                            "تعذر الاتصال بمصدر الفيديوهات");
+                }
+
+                java.io.InputStream input =
+                        connection.getInputStream();
+
+                java.io.ByteArrayOutputStream output =
+                        new java.io.ByteArrayOutputStream();
+
+                byte[] buffer = new byte[4096];
+                int count;
+
+                while ((count = input.read(buffer)) != -1) {
+                    output.write(buffer, 0, count);
+                }
+
+                input.close();
+                connection.disconnect();
+
+                String json =
+                        output.toString("UTF-8");
+
+                JSONObject object =
+                        new JSONObject(json);
+
+                JSONObject queryObject =
+                        object.optJSONObject("query");
+
+                if (queryObject == null) {
+                    throw new Exception(
+                            "لم يتم العثور على نتائج");
+                }
+
+                JSONObject pages =
+                        queryObject.optJSONObject("pages");
+
+                if (pages == null) {
+                    throw new Exception(
+                            "لم يتم العثور على فيديوهات");
+                }
+
+                JSONArray keys =
+                        pages.names();
+
+                if (keys == null || keys.length() == 0) {
+                    throw new Exception(
+                            "لم يتم العثور على فيديوهات");
+                }
+
+                handler.post(() -> {
+                    resultsLayout.removeAllViews();
+                });
+
+                for (int i = 0; i < keys.length(); i++) {
+
+                    JSONObject page =
+                            pages.optJSONObject(
+                                    keys.getString(i));
+
+                    if (page == null) continue;
+
+                    String name =
+                            page.optString("title", "Video");
+
+                    JSONArray info =
+                            page.optJSONArray("imageinfo");
+
+                    if (info == null || info.length() == 0)
+                        continue;
+
+                    JSONObject media =
+                            info.optJSONObject(0);
+
+                    if (media == null) continue;
+
+                    String mediaUrl =
+                            media.optString("url", "");
+
+                    String mime =
+                            media.optString("mime", "");
+
+                    if (mediaUrl.isEmpty()
+                            || !mime.equals("video/mp4")) {
+                        continue;
+                    }
+
+                    String license = "تحقق من الترخيص قبل الاستخدام";
+
+                    JSONObject metadata =
+                            media.optJSONObject("extmetadata");
+
+                    if (metadata != null) {
+                        JSONObject licenseObject =
+                                metadata.optJSONObject(
+                                        "LicenseShortName");
+
+                        if (licenseObject != null) {
+                            license = licenseObject.optString(
+                                    "value", license);
+                        }
+                    }
+
+                    final String videoName = name;
+                    final String videoUrl = mediaUrl;
+                    final String videoLicense = license;
+
+                    handler.post(() ->
+                            addVideoCard(
+                                    videoName,
+                                    videoUrl,
+                                    videoLicense));
+                }
+
+                handler.post(() -> {
+                    if (resultsLayout.getChildCount() == 0) {
+                        showMessage(
+                                "لم نجد فيديوهات MP4 لهذا البحث.");
+                    }
+                });
+
+            } catch (Exception e) {
+                handler.post(() -> {
+                    resultsLayout.removeAllViews();
+                    showMessage(
+                            "حدث خطأ أثناء البحث. حاول مرة أخرى.");
+                });
+            }
+        });
+    }
+
+    private void addVideoCard(
+            String name,
+            String url,
+            String license) {
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        card.setBackgroundColor(CARD);
+
+        LinearLayout.LayoutParams cardParams =
+                new LinearLayout.LayoutParams(-1, -2);
+
+        cardParams.setMargins(0, dp(5), 0, dp(8));
+
+        resultsLayout.addView(card, cardParams);
+
+        TextView videoName = new TextView(this);
+        videoName.setText(name.replace("File:", "")
+                .replace("_", " "));
+        videoName.setTextColor(WHITE);
+        videoName.setTextSize(15);
+        videoName.setTypeface(null, 1);
+
+        card.addView(videoName);
+
+        TextView source = new TextView(this);
+        source.setText("Wikimedia Commons • " + license);
+        source.setTextColor(0xFFB0BEC5);
+        source.setTextSize(11);
+        source.setPadding(0, dp(5), 0, dp(8));
+
+        card.addView(source);
 
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         buttons.setGravity(Gravity.CENTER);
-        buttons.setWeightSum(3);
 
-        LinearLayout.LayoutParams buttonsParams =
-                new LinearLayout.LayoutParams(-1, dp(54));
+        Button play = makeButton("مشاهدة");
+        Button download = makeButton("تنزيل");
 
-        buttonsParams.topMargin = dp(15);
-        page.addView(buttons, buttonsParams);
-
-        Button download = makeButton("⬇ تنزيل", GREEN);
-        Button watch = makeButton("▶ مشاهدة", BLUE);
-        Button listen = makeButton("♫ استماع", BLUE);
-
-        addHorizontalButton(buttons, download);
-        addHorizontalButton(buttons, watch);
-        addHorizontalButton(buttons, listen);
-
-        download.setOnClickListener(v -> checkLink("download"));
-        watch.setOnClickListener(v -> checkLink("watch"));
-        listen.setOnClickListener(v -> checkLink("listen"));
-
-        status = makeText(
-                "ألصق الرابط واختر العملية المطلوبة",
-                13, MUTED, false
-        );
-
-        status.setGravity(Gravity.CENTER);
-        status.setPadding(0, dp(20), 0, dp(12));
-        page.addView(status);
-
-        TextView previewTitle = makeText(
-                "مشغل NEXUS",
-                17, WHITE, true
-        );
-
-        previewTitle.setPadding(0, dp(10), 0, dp(8));
-        page.addView(previewTitle);
-
-        playerView = new PlayerView(this);
-        playerView.setBackgroundColor(Color.BLACK);
-        playerView.setUseController(true);
-
-        LinearLayout.LayoutParams playerParams =
-                new LinearLayout.LayoutParams(-1, dp(230));
-
-        page.addView(playerView, playerParams);
-
-        TextView note = makeText(
-                "يدعم الروابط المباشرة المسموح بتنزيلها. روابط صفحات المنصات تفتح عبر تطبيقها الرسمي أو المتصفح عند المشاهدة.",
-                12, MUTED, false
-        );
-
-        note.setGravity(Gravity.CENTER);
-        note.setPadding(0, dp(15), 0, dp(10));
-        page.addView(note);
-
-        setContentView(scroll);
-    }
-
-    private void addHorizontalButton(
-            LinearLayout parent, Button button
-    ) {
-
-        LinearLayout.LayoutParams params =
+        LinearLayout.LayoutParams buttonParams =
                 new LinearLayout.LayoutParams(
-                        0, -1, 1
-                );
+                        0, dp(45), 1);
 
-        params.setMargins(dp(3), 0, dp(3), 0);
+        buttonParams.setMargins(
+                dp(3), 0, dp(3), 0);
 
-        parent.addView(button, params);
+        buttons.addView(play, buttonParams);
+        buttons.addView(download, buttonParams);
+
+        card.addView(buttons);
+
+        play.setOnClickListener(v -> playVideo(url));
+
+        download.setOnClickListener(v ->
+                downloadVideo(name, url));
     }
 
-    private void checkLink(String action) {
-
-        if (checking) {
-            status.setText("انتظر حتى ينتهي فحص الرابط.");
-            return;
-        }
-
-        String link = urlInput.getText().toString().trim();
-
-        if (link.isEmpty()) {
-            urlInput.setError("ألصق الرابط أولاً");
-            return;
-        }
-
-        Uri uri = Uri.parse(link);
-
-        if (!"https".equalsIgnoreCase(uri.getScheme())
-                || uri.getHost() == null) {
-
-            status.setText("الرابط غير صالح.");
-            return;
-        }
-
-        hideKeyboard();
-        checking = true;
-
-        status.setText("جارٍ فحص الرابط...");
-
-        new Thread(() -> {
-
-            HttpURLConnection connection = null;
-
-            String type = "";
-            String finalUrl = link;
-            boolean valid = false;
-
-            try {
-
-                URL url = new URL(link);
-
-                connection = (HttpURLConnection)
-                        url.openConnection();
-
-                connection.setRequestMethod("HEAD");
-                connection.setConnectTimeout(12000);
-                connection.setReadTimeout(12000);
-                connection.setInstanceFollowRedirects(true);
-
-                connection.setRequestProperty(
-                        "User-Agent",
-                        "NEXUS-DOWNLOADER/1.0"
-                );
-
-                connection.connect();
-
-                int response = connection.getResponseCode();
-
-                String contentType =
-                        connection.getContentType();
-
-                finalUrl = connection.getURL().toString();
-
-                if (contentType != null) {
-                    type = contentType
-                            .split(";")[0]
-                            .trim()
-                            .toLowerCase(Locale.ROOT);
-                }
-
-                valid = response >= 200 && response < 300;
-
-            } catch (Exception e) {
-                valid = false;
-
-            } finally {
-
-                if (connection != null) {
-                    connection.disconnect();
-                }
-            }
-
-            final String resultType = type;
-            final String resultUrl = finalUrl;
-            final boolean resultValid = valid;
-
-            runOnUiThread(() -> {
-
-                checking = false;
-
-                boolean video = resultType.startsWith("video/");
-                boolean audio = resultType.startsWith("audio/");
-
-                if (resultValid && (video || audio)) {
-
-                    currentType = video ? "video" : "audio";
-
-                    Uri mediaUri = Uri.parse(resultUrl);
-
-                    if ("download".equals(action)) {
-                        downloadFile(mediaUri, currentType);
-                    } else if ("watch".equals(action)) {
-
-                        if (video) {
-                            playMedia(mediaUri);
-                        } else {
-                            status.setText(
-                                    "هذا ملف صوتي. استخدم زر الاستماع."
-                            );
-                        }
-
-                    } else if ("listen".equals(action)) {
-
-                        if (audio) {
-                            playMedia(mediaUri);
-                        } else {
-                            status.setText(
-                                    "هذا ملف فيديو. استخراج الصوت يحتاج ميزة تحويل إضافية."
-                            );
-                        }
-                    }
-
-                } else {
-
-                    currentType = "";
-
-                    if ("watch".equals(action)) {
-                        openPlatform(resultUrl);
-
-                    } else if ("listen".equals(action)) {
-                        status.setText(
-                                "هذا الرابط ليس ملفاً صوتياً مباشراً مدعوماً."
-                        );
-
-                    } else {
-                        status.setText(
-                                "الرابط ليس ملف فيديو أو صوت مباشراً قابلاً للتنزيل. لم يبدأ التنزيل."
-                        );
-                    }
-                }
-            });
-
-        }).start();
-    }
-
-    private void downloadFile(Uri uri, String type) {
-
+    private void playVideo(String url) {
         try {
+            player.setMediaItem(
+                    MediaItem.fromUri(Uri.parse(url)));
 
-            String filename = uri.getLastPathSegment();
-
-            if (filename == null || filename.trim().isEmpty()) {
-                filename = "video".equals(type)
-                        ? "NEXUS_VIDEO.mp4"
-                        : "NEXUS_AUDIO.mp3";
-            }
-
-            filename = filename.replaceAll(
-                    "[^a-zA-Z0-9._-]", "_"
-            );
-
-            DownloadManager.Request request =
-                    new DownloadManager.Request(uri);
-
-            request.setTitle(filename);
-            request.setDescription("NEXUS DOWNLOADER");
-
-            request.setNotificationVisibility(
-                    DownloadManager.Request
-                            .VISIBILITY_VISIBLE_NOTIFY_COMPLETED
-            );
-
-            request.setDestinationInExternalPublicDir(
-                    Environment.DIRECTORY_DOWNLOADS,
-                    filename
-            );
-
-            request.setAllowedOverMetered(true);
-            request.setAllowedOverRoaming(false);
-
-            DownloadManager manager =
-                    (DownloadManager) getSystemService(
-                            Context.DOWNLOAD_SERVICE
-                    );
-
-            if (manager == null) {
-                status.setText("خدمة التنزيل غير متاحة.");
-                return;
-            }
-
-            manager.enqueue(request);
-
-            status.setText(
-                    "بدأ التنزيل. تحقق من مجلد Downloads."
-            );
-
-            Toast.makeText(
-                    this,
-                    "بدأ التنزيل",
-                    Toast.LENGTH_SHORT
-            ).show();
-
-        } catch (Exception e) {
-
-            status.setText("تعذر بدء التنزيل.");
-        }
-    }
-
-    private void playMedia(Uri uri) {
-
-        try {
-
-            releasePlayer();
-
-            player = new ExoPlayer.Builder(this).build();
-
-            playerView.setPlayer(player);
-
-            MediaItem item = MediaItem.fromUri(uri);
-
-            player.setMediaItem(item);
             player.prepare();
             player.play();
 
-            status.setText(
-                    "جارٍ تشغيل الملف داخل NEXUS."
-            );
-
-            player.addListener(new Player.Listener() {
-
-                @Override
-                public void onPlayerError(
-                        androidx.media3.common.PlaybackException error
-                ) {
-                    runOnUiThread(() ->
-                            status.setText(
-                                    "تعذر تشغيل الملف. قد تكون صيغته غير مدعومة."
-                            )
-                    );
-                }
-            });
-
         } catch (Exception e) {
-
-            status.setText("تعذر تشغيل الملف.");
+            Toast.makeText(this,
+                    "تعذر تشغيل هذا الفيديو",
+                    Toast.LENGTH_SHORT).show();
         }
     }
 
-    private void openPlatform(String link) {
+    private void downloadVideo(
+            String name,
+            String url) {
 
         try {
+            DownloadManager manager =
+                    (DownloadManager)
+                            getSystemService(
+                                    Context.DOWNLOAD_SERVICE);
 
-            Intent intent = new Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse(link)
-            );
+            DownloadManager.Request request =
+                    new DownloadManager.Request(
+                            Uri.parse(url));
 
-            startActivity(intent);
+            request.setTitle(name);
+            request.setDescription(
+                    "NEXUS DOWNLOADER");
 
-            status.setText(
-                    "تم فتح الرابط عبر التطبيق المناسب أو المتصفح."
-            );
+            request.setNotificationVisibility(
+                    DownloadManager.Request
+                            .VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+
+            request.setDestinationInExternalPublicDir(
+                    android.os.Environment.DIRECTORY_DOWNLOADS,
+                    "NEXUS_" +
+                    Uri.parse(url).getLastPathSegment());
+
+            manager.enqueue(request);
+
+            Toast.makeText(this,
+                    "بدأ تنزيل الفيديو",
+                    Toast.LENGTH_SHORT).show();
 
         } catch (Exception e) {
-
-            status.setText(
-                    "تعذر فتح الرابط على هذا الجهاز."
-            );
+            Toast.makeText(this,
+                    "تعذر بدء التنزيل",
+                    Toast.LENGTH_SHORT).show();
         }
     }
 
-    private void releasePlayer() {
-
-        if (player != null) {
-
-            player.release();
-            player = null;
-            playerView.setPlayer(null);
-        }
-    }
-
-    private void hideKeyboard() {
-
-        InputMethodManager manager =
-                (InputMethodManager)
-                        getSystemService(
-                                INPUT_METHOD_SERVICE
-                        );
-
-        if (manager != null && urlInput != null) {
-
-            manager.hideSoftInputFromWindow(
-                    urlInput.getWindowToken(), 0
-            );
-        }
-    }
-
-    private Button makeButton(
-            String value, int color
-    ) {
-
-        Button button = new Button(this);
-
-        button.setText(value);
-        button.setTextColor(BG);
-        button.setTextSize(12);
-        button.setAllCaps(false);
-
-        button.setTypeface(
-                Typeface.DEFAULT,
-                Typeface.BOLD
-        );
-
-        button.setPadding(0, 0, 0, 0);
-        button.setMinWidth(0);
-        button.setBackground(round(color, 12));
-
-        return button;
-    }
-
-    private TextView makeText(
-            String value,
-            int size,
-            int color,
-            boolean bold
-    ) {
-
+    private void showMessage(String message) {
         TextView text = new TextView(this);
+        text.setText(message);
+        text.setTextColor(WHITE);
+        text.setTextSize(14);
+        text.setGravity(Gravity.CENTER);
+        text.setPadding(0, dp(20), 0, dp(20));
 
-        text.setText(value);
-        text.setTextSize(size);
-        text.setTextColor(color);
-
-        if (bold) {
-            text.setTypeface(
-                    Typeface.DEFAULT,
-                    Typeface.BOLD
-            );
-        }
-
-        return text;
-    }
-
-    private GradientDrawable round(
-            int color, int radius
-    ) {
-
-        GradientDrawable drawable =
-                new GradientDrawable();
-
-        drawable.setColor(color);
-        drawable.setCornerRadius(dp(radius));
-
-        return drawable;
+        resultsLayout.addView(text);
     }
 
     private int dp(int value) {
-
-        return (int) (
-                value * getResources()
-                        .getDisplayMetrics()
-                        .density + 0.5f
-        );
-    }
-
-    @Override
-    protected void onStop() {
-        super.onStop();
-        releasePlayer();
+        return (int) (value *
+                getResources().getDisplayMetrics().density);
     }
 
     @Override
     protected void onDestroy() {
-        releasePlayer();
+        if (player != null) {
+            player.release();
+            player = null;
+        }
+
+        executor.shutdownNow();
         super.onDestroy();
     }
 }
